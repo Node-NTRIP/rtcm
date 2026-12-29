@@ -1931,7 +1931,13 @@ registerMessage(
                             },
                     ),
                 ],
-            }), 'd3001a42f7ff7ffffffcc02de000000000000000400000004ffbff800422d7cf']
+            }), 'd3001a42f7ff7ffffffcc02de000000000000000400000004ffbff800422d7cf'],
+            [RtcmMessageMsm1Gps.construct({
+                referenceStationId: 42, gnssEpochTime: 123456, multipleMessage: false,
+                issueOfDataStation: 2, clockSteeringIndicator: 1, externalClockIndicator: 0,
+                divergenceFreeSmoothingIndicator: false, smoothingInterval: 2,
+                satellites: []
+            }), 'd3001642f02a000789008021000000000000000000000000000bdfe1']
         ]
 );
 
@@ -2019,6 +2025,22 @@ registerMessage(
 /**
  * MT1074 GPS MSM4
  */
+// Two satellites in different mask words, with active cells (3,2), (3,5) and (37,5).
+const sparseMsm4 = 'd3002d43202a0007890080211000000004000000240000006a1a51915e00eafc701003e1dc005599bfef1f3b4574f400733b68';
+
+test('MSM encoding follows mask order without mutating the input arrays', () => {
+    const [decoded] = RtcmTransport.decode(Buffer.from(sparseMsm4, 'hex'));
+    const message = decoded as RtcmMessageMsm4Gps;
+    const satellites = message.satellites.slice().reverse().map(satellite => Msm4SatelliteData.construct({
+        ...satellite, signals: Object.freeze(satellite.signals.slice().reverse())
+    }));
+    message.satellites = Object.freeze(satellites);
+
+    const buffer = Buffer.alloc(RtcmTransport.MAX_PACKET_SIZE);
+    const length = RtcmTransport.encode(message, buffer);
+    expect(buffer.slice(0, length).toString('hex')).toEqual(sparseMsm4);
+});
+
 registerMessage(
         RtcmMessageMsm4Gps,
         RtcmMessageType.GPS_MSM4,
@@ -2056,7 +2078,40 @@ registerMessage(
                             },
                     ),
                 ],
-            }), 'd300204327ff7ffffffcc02de000000000000000400000004feffbfbff8007000017be9ac1d0']
+            }), 'd300204327ff7ffffffcc02de000000000000000400000004fefeffbff8007000017be8abef8'],
+            // Independently packed in field order with a sparse 11/01 cell mask.
+            [RtcmMessageMsm4Gps.construct({
+                referenceStationId: 42, gnssEpochTime: 123456, multipleMessage: false,
+                issueOfDataStation: 2, clockSteeringIndicator: 1, externalClockIndicator: 0,
+                divergenceFreeSmoothingIndicator: false, smoothingInterval: 2,
+                satellites: [
+                    Msm4SatelliteData.construct({
+                        id: 3, roughRangeIntegerMilliseconds: 67, roughRangeModulo1Millisecond: 200,
+                        signals: [
+                            Msm4SignalData.construct({
+                                id: 2, finePseudorange: 234, finePhaserange: -123456,
+                                phaserangeLockTimeIndicator: 3, halfCycleAmbiguityIndicator: false,
+                                cnr: 46
+                            }),
+                            Msm4SignalData.construct({
+                                id: 5, finePseudorange: -456, finePhaserange: 87654,
+                                phaserangeLockTimeIndicator: 11, halfCycleAmbiguityIndicator: true,
+                                cnr: 39
+                            })
+                        ]
+                    }),
+                    Msm4SatelliteData.construct({
+                        id: 37, roughRangeIntegerMilliseconds: 74, roughRangeModulo1Millisecond: 700,
+                        signals: [
+                            Msm4SignalData.construct({
+                                id: 5, finePseudorange: 1024, finePhaserange: -4321,
+                                phaserangeLockTimeIndicator: 4, halfCycleAmbiguityIndicator: false,
+                                cnr: 40
+                            })
+                        ]
+                    })
+                ]
+            }), sparseMsm4]
         ]
 );
 
@@ -2105,7 +2160,7 @@ registerMessage(
                             },
                     ),
                 ],
-            }), 'd300274337ff7ffffffcc02de000000000000000400000004feeffe002feeffe0038007000017bf800407004b5']
+            }), 'd300274337ff7ffffffcc02de000000000000000400000004fefeeeffbff800e0038007000017bf8004066f466']
         ]
 );
 
@@ -2149,7 +2204,7 @@ registerMessage(
                             },
                     ),
                 ],
-            }), 'd300224347ff7ffffffcc02de000000000000000400000004feffbfbff80003800002ffdff521ee1']
+            }), 'd300224347ff7ffffffcc02de000000000000000400000004fefeffbff80003800002ffdffe51b11']
         ]
 );
 
@@ -2197,7 +2252,48 @@ registerMessage(
                         signals: []
                     }),
                 ],
-            }), 'd300294357ff7ffffffcc02de000000000000000400000004feeffe002feeffe00380003800002ffdffc0020a814ba']
+            }), 'd300294357ff7ffffffcc02de000000000000000400000004fefeeeffbff800e00380003800002ffdffc002038c78b'],
+            // Independently packed in field order with a sparse 10/11 cell mask.
+            [RtcmMessageMsm7Gps.construct({
+                referenceStationId: 42, gnssEpochTime: 123456, multipleMessage: false,
+                issueOfDataStation: 2, clockSteeringIndicator: 1, externalClockIndicator: 0,
+                divergenceFreeSmoothingIndicator: false, smoothingInterval: 2,
+                satellites: [
+                    Msm7SatelliteData.construct({
+                        id: 2, roughRangeIntegerMilliseconds: 65, extendedInformation: 5,
+                        roughRangeModulo1Millisecond: 340, roughPhaserangeRateMetersPerSecond: -105,
+                        signals: [
+                            Msm7SignalData.construct({
+                                id: 4, finePseudorangeExtendedResolution: 123,
+                                finePhaserangeExtendedResolution: -23456,
+                                phaserangeLockTimeIndicatorExtendedRangeResolution: 1022,
+                                halfCycleAmbiguityIndicator: true, cnrExtendedResolution: 650,
+                                finePhaserangeRate: -750
+                            })
+                        ]
+                    }),
+                    Msm7SatelliteData.construct({
+                        id: 28, roughRangeIntegerMilliseconds: 78, extendedInformation: 0,
+                        roughRangeModulo1Millisecond: 801, roughPhaserangeRateMetersPerSecond: 480,
+                        signals: [
+                            Msm7SignalData.construct({
+                                id: 4, finePseudorangeExtendedResolution: -21056,
+                                finePhaserangeExtendedResolution: 4567,
+                                phaserangeLockTimeIndicatorExtendedRangeResolution: 700,
+                                halfCycleAmbiguityIndicator: false, cnrExtendedResolution: 460,
+                                finePhaserangeRate: 105
+                            }),
+                            Msm7SignalData.construct({
+                                id: 23, finePseudorangeExtendedResolution: 45087,
+                                finePhaserangeExtendedResolution: -63455,
+                                phaserangeLockTimeIndicatorExtendedRangeResolution: 110,
+                                halfCycleAmbiguityIndicator: true, cnrExtendedResolution: 760,
+                                finePhaserangeRate: 24
+                            })
+                        ]
+                    })
+                ]
+            }), 'd3003d43502a0007890080212000000800000000080001005a0a7282a990ff2e0f00003dfd6e00580fffd2300008ebff8410ffd5e0dd68a732f8fa2401a400c0749570']
         ]
 );
 

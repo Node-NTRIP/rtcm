@@ -92,7 +92,7 @@ export abstract class RtcmMessageMsm<T extends MsmSatelliteData<U>, U extends Ms
         this._info.signalMask = s.readUint32();
 
         // Extract ids
-        for (let m = 0; m < 1; m++) {
+        for (let m = 0; m < this._info.satelliteMask.length; m++) {
             for (let i = 1; i <= 32; i++) {
                 const id = (m << 5) + i;
                 if ((this._info.satelliteMask[m] >> (32 - i)) & 0b1) {
@@ -109,22 +109,23 @@ export abstract class RtcmMessageMsm<T extends MsmSatelliteData<U>, U extends Ms
         this._info.cellMask = [];
         for (let i = 0; i < this._info.satelliteIds.length; i++) this._info.cellMask[i] = s.readBits(this._info.signalIds.length);
 
-        // Read satellites
-        for (const satellite of this._satellites) satelliteDecoder.run(satellite, s);
+        // MSM transmits one field at a time across all satellites, then across active cells.
+        satelliteDecoder.runByField(this._satellites, s);
 
-        // Read signals
+        const cells: U[] = [];
         for (let i = 0; i < this._info.satelliteIds.length; i++) {
             const signals = [];
             for (let j = 0; j < this._info.signalIds.length; j++) {
                 if ((this._info.cellMask[i] >> (this._info.signalIds.length - j - 1)) & 0b1) {
                     const signal = new this.signalConstructor(<never>undefined);
                     (signal as {id: number}).id = this._info.signalIds[j];
-                    signalDecoder.run(signal, s);
+                    cells.push(signal);
                     signals.push(signal);
                 }
             }
             (this.satellites[i] as {signals: readonly U[]}).signals = signals;
         }
+        signalDecoder.runByField(cells, s);
     }
 
     @CustomEncoder
@@ -138,17 +139,14 @@ export abstract class RtcmMessageMsm<T extends MsmSatelliteData<U>, U extends Ms
         s.writeUint32(this._info.signalMask);
         for (const cellMask of this._info.cellMask) s.writeBits(cellMask, this._info.signalIds.length);
 
-        // Write satellites
-        for (const satellite of this._satellites) {
-            satelliteEncoder.run(satellite, s);
-        }
+        satelliteEncoder.runByField(this._satellites, s);
 
-        // Write signals
+        // Follow the mask order without reordering the caller's signal arrays.
+        const cells: U[] = [];
         for (const satellite of this._satellites) {
-            for (const signal of satellite.signals) {
-                signalEncoder.run(signal, s);
-            }
+            cells.push(...Array.from(satellite.signals).sort((a, b) => a.id - b.id));
         }
+        signalEncoder.runByField(cells, s);
     }
 
     private _info: MsmHeaderInfo = new MsmHeaderInfo();
@@ -162,7 +160,7 @@ export abstract class RtcmMessageMsm<T extends MsmSatelliteData<U>, U extends Ms
                 .sort((a, b) => a.id - b.id);
 
         // Create mask for satellite signals
-        const satelliteSignalsMap = satellites.map(satellite =>
+        const satelliteSignalsMap = this._satellites.map(satellite =>
                 satellite.signals.reduce(
                         (mask, signal) => mask | (0b1 << (32 - signal.id)), 0
                 ) >>> 0
@@ -179,7 +177,7 @@ export abstract class RtcmMessageMsm<T extends MsmSatelliteData<U>, U extends Ms
         this._info.satelliteIds = this.satellites.map(satellite => satellite.id);
 
         // Overall signal mask is the OR of each satellite signal mask
-        this._info.signalMask = satelliteSignalsMap.reduce((mask, satelliteMask) => mask | satelliteMask) >>> 0;
+        this._info.signalMask = satelliteSignalsMap.reduce((mask, satelliteMask) => mask | satelliteMask, 0) >>> 0;
 
         // Signal ids
         this._info.signalIds = [];

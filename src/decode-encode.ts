@@ -29,11 +29,16 @@ class Coder {
     private readonly definitions = Coder.definitions;
 
     private lines: string[] = [];
+    private readonly fieldEnds: number[] = [];
 
     constructor(private readonly parent?: Coder) {}
 
     code(...code: string[]) {
         this.lines.push(...code);
+    }
+
+    endField() {
+        this.fieldEnds.push(this.lines.length);
     }
 
     set(prop: any, code: string) {
@@ -62,6 +67,23 @@ class Coder {
             this.compiled = new Function('o', 's', this.lines.join('\n')) as any;
         this.compiled!(o, s);
         return o;
+    }
+
+    private compiledByField?: (objects: readonly Object[], s: BitStream) => void;
+
+    /** Run each decorated field across the entire block before advancing to the next field. */
+    runByField(objects: readonly Object[], s: BitStream): void {
+        this.parent?.runByField(objects, s);
+        if (this.compiledByField === undefined) {
+            let start = 0;
+            const loops = this.fieldEnds.map(end => {
+                const field = this.lines.slice(start, end).join('\n');
+                start = end;
+                return `for (const o of objects) {\n${field}\n}`;
+            });
+            this.compiledByField = new Function('objects', 's', loops.join('\n')) as any;
+        }
+        this.compiledByField!(objects, s);
     }
 }
 
@@ -193,7 +215,10 @@ export function getDecoderEncoder(target: any): DecoderEncoder {
 
 function propertyDecorator(f: (decoderEncoder: DecoderEncoder, propertyKey: any) => void): PropertyDecorator {
     return (target: any, propertyKey: any): void => {
-        f(getDecoderEncoder(target), propertyKey);
+        const de = getDecoderEncoder(target);
+        f(de, propertyKey);
+        de.decoder.endField();
+        de.encoder.endField();
     }
 }
 
@@ -214,8 +239,9 @@ export const Arr = (length: string | number, type: PropertyDecorator) =>
         }
 export const ArrLength = (bits: number, arrayProp: string) => propertyDecorator((de, key) => de.arrayLength(key, bits, arrayProp));
 
-export const If = (prop: string) => propertyDecorator((de) => de.if(prop));
-export const IfInstanceOf = (constructor: () => Function) => propertyDecorator((de) => de.ifInstanceOf(constructor))
+// A condition and the field it guards must run in the same loop.
+export const If = (prop: string): PropertyDecorator => target => getDecoderEncoder(target).if(prop);
+export const IfInstanceOf = (constructor: () => Function): PropertyDecorator => target => getDecoderEncoder(target).ifInstanceOf(constructor);
 export const Skip = (bits: number) => propertyDecorator((de) => de.skip(bits));
 
 export const CustomDecoder = propertyDecorator((de, key) => de.customDecoder(key));
